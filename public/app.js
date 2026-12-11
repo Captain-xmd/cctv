@@ -181,6 +181,7 @@
     if (!p || (conn && p.conn !== conn)) return;
     for (const c of [p.conn, p.outCall, p.inCall]) { try { c && c.close(); } catch (e) {} }
     peers.delete(id);
+    CCTVRec.streamChanged(id);
     if (watchingId === id) { watchingId = null; showRemote(); autoWatch(); }
     renderList();
   }
@@ -226,6 +227,7 @@
     call.on("stream", stream => {
       if (p.inCall !== call) return;
       p.stream = stream;
+      CCTVRec.streamChanged(id);
       renderList();
       if (watchingId === id) showRemote(); else autoWatch();
     });
@@ -237,6 +239,7 @@
     const p = peers.get(id);
     if (!p) return;
     const c = p.inCall; p.inCall = null; p.stream = null;
+    CCTVRec.streamChanged(id);
     try { c && c.close(); } catch (e) {}
     if (watchingId === id) showRemote();
     renderList();
@@ -250,7 +253,7 @@
   function watch(id, auto) {
     watchingId = id;
     if (!auto) userStoppedWatching = false;
-    showRemote(); renderList();
+    showRemote(); renderList(); updateRecUI();
   }
   function showRemote() {
     const p = watchingId && peers.get(watchingId);
@@ -285,7 +288,7 @@
       b.className = "dev" + (p.stream ? " live" : "") + (id === watchingId ? " sel" : "");
       b.innerHTML = '<span class="dot"></span><span></span><small></small>';
       b.children[1].textContent = p.name;
-      b.children[2].textContent = id === watchingId && p.stream ? "watching" : p.stream ? "live · tap to watch" : p.live ? "connecting video…" : "camera off";
+      b.children[2].textContent = (CCTVRec.status(id) ? "⏺ REC · " : "") + (id === watchingId && p.stream ? "watching" : p.stream ? "live · tap to watch" : p.live ? "connecting video…" : "camera off");
       b.addEventListener("click", () => {
         if (p.stream) watch(id);
         else toast(p.name + "'s camera is off. Press Start camera on that device.");
@@ -318,7 +321,6 @@
     wantLive = true;
     btn.disabled = false; btn.textContent = "Stop camera"; btn.classList.add("live");
     $("btnFlip").disabled = false; $("btnDark").disabled = false;
-    document.title = "● LIVE · CCTV Monitor";
     keepAwake();
     broadcastHello();
     peers.forEach((p, id) => callPeer(id));
@@ -327,8 +329,9 @@
 
   function stopCamera() {
     wantLive = false;
+    if (CCTVRec.status("self")) { CCTVRec.stop("self"); toast("Recording saved."); }
+    $("btnRecSelf").disabled = true;
     setDark(false);
-    document.title = "CCTV Monitor";
     if (localStream) localStream.getTracks().forEach(t => t.stop());
     localStream = null;
     peers.forEach(p => { try { p.outCall && p.outCall.close(); } catch (e) {} p.outCall = null; });
@@ -346,6 +349,8 @@
     localVideo.classList.toggle("mirror", facing === "user");
     localVideo.play().catch(() => {});
     $("pip").classList.add("on");
+    $("btnRecSelf").disabled = false;
+    CCTVRec.streamChanged("self");
     localStream.getVideoTracks().forEach(t => {
       t.onended = () => { if (wantLive && document.visibilityState === "visible") setTimeout(resumeCamera, 600); };
     });
@@ -435,6 +440,49 @@
     else toast("Use your browser menu → “Install app” / “Add to Home screen”.");
   });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+  /* ---------- recording ---------- */
+  function fmt(ms) {
+    const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0");
+  }
+  function updateRecUI() {
+    const r = watchingId && CCTVRec.status(watchingId);
+    const b = $("btnRec");
+    b.textContent = r ? "⏹ " + fmt(r.elapsed) + (r.waiting ? " · waiting" : "") : "⏺ Record";
+    b.classList.toggle("rec", !!r);
+    const me = CCTVRec.status("self"), bs = $("btnRecSelf");
+    bs.textContent = me ? "⏹ Stop rec " + fmt(me.elapsed) : "⏺ Record";
+    bs.classList.toggle("rec", !!me);
+    document.title = (CCTVRec.any() ? "⏺ REC · " : localStream ? "● LIVE · " : "") + "CCTV Monitor";
+  }
+  let lastListRender = 0;
+  CCTVRec.setOnChange(() => {
+    updateRecUI();
+    if (Date.now() - lastListRender > 3000) { lastListRender = Date.now(); renderList(); }
+  });
+  setInterval(updateRecUI, 1000);
+
+  function recStartedToast() {
+    toast(CCTVRec.folderMode()
+      ? "Recording into the folder you chose. A new file starts every 10 minutes."
+      : "Recording. A video file downloads every 5 minutes and when you stop.");
+  }
+  async function toggleRecord(key, getStream, label) {
+    if (CCTVRec.status(key)) { CCTVRec.stop(key); toast("Recording saved."); renderList(); return; }
+    if (!CCTVRec.supported) { toast("This browser can't record video. Use Chrome or Edge.", true); return; }
+    try { await CCTVRec.start(key, getStream, label); recStartedToast(); }
+    catch (e) { toast("Couldn't start recording: " + e.message, true); }
+    updateRecUI(); renderList();
+  }
+  $("btnRec").addEventListener("click", () => {
+    const id = watchingId;
+    if (!id) return;
+    const p = peers.get(id);
+    toggleRecord(id, () => { const q = peers.get(id); return q && q.stream; }, p ? p.name : "camera");
+  });
+  $("btnRecSelf").addEventListener("click", () => toggleRecord("self", () => localStream, myName));
+  window.addEventListener("beforeunload", e => { if (CCTVRec.any()) { e.preventDefault(); e.returnValue = ""; } });
 
   /* ---------- snapshot / fullscreen ---------- */
   function stamp() { return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19); }

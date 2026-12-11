@@ -47,6 +47,24 @@ kept awake while broadcasting.
 The camera starts automatically when the app opens (untick the option to turn
 this off), and resumes by itself if the phone paused it.
 
+## Recording
+
+- **⏺ Record** on the video (top right) records the device you're watching.
+- **⏺ Record** under *This device's camera* records your own camera.
+- You can record several cameras at once. The list shows **⏺ REC** next to each.
+
+Where the files go:
+- **Chrome / Edge on a computer:** the first time you press Record it asks for a
+  folder (e.g. *Videos\CCTV*). Files are written straight into it, a new file
+  every 10 minutes, so it can record for hours. Keeps recording while the app is
+  minimised.
+- **Phones and other browsers:** a video file downloads every 5 minutes and when
+  you stop.
+
+Files are `.mp4` on recent Chrome/Edge/Safari (otherwise `.webm`; open those with
+VLC). If a camera drops out, recording pauses ("waiting") and starts a new file
+when it comes back. Closing the app stops recording, and it warns you first.
+
 ## Running in the background
 
 - **Laptop:** keeps broadcasting while minimised or behind other windows.

@@ -60,6 +60,7 @@ input{width:100%}
 .dev.sel{border-color:var(--accent)}
 .dev small{margin-left:auto;color:var(--muted);font-size:12px}
 .empty{color:var(--muted);font-size:14px;margin:0}
+.stage-btns button.rec,button.btn.rec{background:var(--bad);color:#fff;border-color:transparent}
 .dark{position:fixed;inset:0;background:#000;z-index:20;display:none;place-content:center;text-align:center;color:#2a2a2a;font-size:14px;user-select:none;-webkit-user-select:none}
 .dark.on{display:grid}
 .dark .rec{width:8px;height:8px;border-radius:50%;background:#5a1520;margin:0 auto 10px}
@@ -82,7 +83,7 @@ label.opt input{width:auto}
     <video id="remoteVideo" autoplay playsinline muted></video>
     <div class="empty-state" id="emptyState"><div style="font-size:42px">📷</div><p id="emptyMsg"><b>Nothing playing yet.</b><br>Open this room on your other device and press <b>Start camera</b> there. Its video appears here automatically.</p></div>
     <div class="tag" id="liveTag">LIVE</div>
-    <div class="stage-btns"><button id="btnSnapRemote">📸 Snapshot</button><button id="btnFull">⛶ Full screen</button><button id="btnStopWatch">✕</button></div>
+    <div class="stage-btns"><button id="btnRec">⏺ Record</button><button id="btnSnapRemote">📸 Snapshot</button><button id="btnFull">⛶ Full screen</button><button id="btnStopWatch">✕</button></div>
     <div class="pip" id="pip"><video id="localVideo" autoplay playsinline muted></video><span>You</span></div>
   </section>
 
@@ -92,6 +93,7 @@ label.opt input{width:auto}
       <button class="btn primary" id="btnStart">Start camera</button>
       <button class="btn" id="btnFlip" disabled>🔄 Flip</button>
       <button class="btn" id="btnDark" disabled>🌙 Screen off</button>
+      <button class="btn" id="btnRecSelf" disabled>⏺ Record</button>
       <select id="quality" title="Video quality">
         <option value="low">Low (360p)</option>
         <option value="mid" selected>Medium (720p)</option>
@@ -125,6 +127,7 @@ label.opt input{width:auto}
 <div class="dark" id="darkOverlay"><div><div class="rec"></div>Camera still broadcasting<br>Double-tap to wake</div></div>
 <div class="toast" id="toast"></div>
 <script src="/peerjs.min.js"></script>
+<script src="/recorder.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
