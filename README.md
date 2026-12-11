@@ -1,0 +1,73 @@
+# CCTV Monitor (Vercel edition)
+
+Phone ↔ laptop live camera, both directions at once, in real time.
+
+- Video goes **directly between your devices** (WebRTC, encrypted end to end).
+  It never passes through Vercel and is never stored anywhere.
+- Vercel only hosts the page, over **HTTPS**, so phone cameras work.
+- Devices find each other through a **room code** in the link
+  (`…vercel.app/#room=abc123xy`). Anyone with the link can watch, so keep it private.
+
+## Deploy (one time)
+
+**Option A: from your laptop (no GitHub needed)**
+```powershell
+npm i -g vercel
+cd cctv-vercel
+vercel          # log in, accept the defaults (framework: Other, no build command)
+vercel --prod   # gives you https://your-project.vercel.app
+```
+
+**Option B: from GitHub**
+Push this folder to a GitHub repo → vercel.com/new → Import → Deploy.
+No settings to change.
+
+## Use it
+
+1. Open your `https://….vercel.app` link on the **laptop**.
+2. Press **🔗 Share link** and open that link on the **phone**
+   (or type the room code into *Join* on the phone).
+3. Press **Start camera** on each device you want to broadcast from.
+4. The other device's video appears automatically. Your own camera stays in the
+   corner. With more than two devices, tap a name in the list to switch.
+
+Extras: **🔄 Flip** switches front/back camera on phones, **quality** sets
+360p/720p/1080p, **📸 Snapshot** saves a JPG, **⛶ Full screen**. The screen is
+kept awake while broadcasting.
+
+## If video won't connect (TURN relay)
+
+On the same Wi-Fi, or most home networks, it works with no setup. If one device
+is on **mobile data** and the list shows the other device but the video stays on
+"connecting video…", your carrier's network is blocking direct connections and
+you need a TURN relay:
+
+1. Create a free account at a TURN provider (e.g. metered.ca, "Open Relay" / free plan)
+   and copy its TURN URLs, username and credential.
+2. In Vercel: **Project → Settings → Environment Variables**, add
+   - `TURN_URLS` = the URLs, comma-separated
+     (e.g. `turn:global.relay.metered.ca:80,turns:global.relay.metered.ca:443?transport=tcp`)
+   - `TURN_USERNAME`
+   - `TURN_CREDENTIAL`
+3. Redeploy (`vercel --prod`). Check `https://your-app.vercel.app/api/ice` shows `"turn":true`.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `public/index.html` | The app page |
+| `public/app.js` | Camera, room discovery, WebRTC video |
+| `public/peerjs.min.js` | PeerJS 1.5.4 (bundled, no CDN needed) |
+| `api/ice.js` | Serverless function: STUN/TURN servers for connecting devices |
+| `vercel.json` | Security and cache headers |
+
+Connection setup (not video) uses the free public PeerJS server (0.peerjs.com).
+
+## Troubleshooting
+
+- **"camera permission blocked"**: tap the lock icon in the address bar → Permissions → Camera → Allow.
+- **Other device not in the list**: check both are on the *same room code*
+  (shown in the header) and both show **online**. Reload both pages.
+- **Phone camera stops**: keep the browser in front. Phones pause the camera
+  when you switch apps or lock the screen.
+- **"camera is busy"**: close other apps/tabs using the camera (WhatsApp, Zoom, Teams).

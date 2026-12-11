@@ -1,0 +1,7 @@
+{
+  "name": "cctv-app",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Two-way phone/laptop CCTV over WebRTC, hosted on Vercel",
+  "engines": { "node": ">=18" }
+}

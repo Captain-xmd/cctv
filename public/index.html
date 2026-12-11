@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>CCTV Monitor</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📹</text></svg>">
+<style>
+:root{--bg:#0b1020;--panel:#121a33;--line:#24305a;--text:#e8ecf8;--muted:#8d98bd;--accent:#6ee7c0;--warn:#ffd27a;--bad:#ff6b81;--radius:16px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:19px;margin:0}
+header .sub{font-size:13px;color:var(--muted)}
+.conn{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap}
+.conn::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.conn.ok::before{background:var(--accent)} .conn.bad::before{background:var(--bad)}
+main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
+@media(min-width:900px){main{grid-template-columns:1.6fr 1fr;align-items:start}.stage{grid-row:span 3}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.panel h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;font-weight:600}
+.stage{position:relative;aspect-ratio:16/10;background:#050813;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.stage video#remoteVideo{width:100%;height:100%;object-fit:contain;display:none;background:#000}
+.stage.showing video#remoteVideo{display:block}
+.stage.showing .empty-state{display:none}
+.empty-state{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;color:var(--muted)}
+.empty-state b{color:var(--text)}
+.tag{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:999px;font-size:12px;display:none}
+.stage.showing .tag{display:block}
+.tag::before{content:"● ";color:var(--bad)}
+.stage-btns{position:absolute;right:10px;top:10px;display:none;gap:6px}
+.stage.showing .stage-btns{display:flex}
+.stage-btns button{background:rgba(0,0,0,.55);border:0;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;cursor:pointer}
+.pip{position:absolute;right:10px;bottom:10px;width:30%;max-width:220px;aspect-ratio:4/3;border-radius:12px;overflow:hidden;border:2px solid var(--accent);background:#000;display:none;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.pip.on{display:block}
+.pip video{width:100%;height:100%;object-fit:cover}
+.mirror{transform:scaleX(-1)}
+.pip span{position:absolute;left:6px;bottom:4px;font-size:11px;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button.btn{border:1px solid var(--line);background:#1a2446;color:var(--text);padding:11px 16px;border-radius:12px;font-size:15px;cursor:pointer}
+button.btn:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#06281d;border-color:transparent;font-weight:600}
+button.primary.live{background:var(--bad);color:#fff}
+select,input{background:#0d142b;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px}
+input{width:100%}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0}
+.code{font:600 22px/1 ui-monospace,Consolas,monospace;letter-spacing:.12em;color:var(--accent)}
+.devs{display:grid;gap:8px}
+.dev{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#0d142b;border:1px solid var(--line);color:var(--text);padding:12px;border-radius:12px;font-size:15px;cursor:pointer}
+.dev .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.dev.live .dot{background:var(--accent);box-shadow:0 0 0 4px rgba(110,231,192,.15)}
+.dev.sel{border-color:var(--accent)}
+.dev small{margin-left:auto;color:var(--muted);font-size:12px}
+.empty{color:var(--muted);font-size:14px;margin:0}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;transition:.25s;background:#1d2850;border:1px solid var(--line);padding:10px 16px;border-radius:12px;max-width:92vw;text-align:center;z-index:9;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)} .toast.err{border-color:var(--bad)}
+</style>
+</head>
+<body>
+<header>
+  <div style="font-size:28px">📹</div>
+  <div><h1>CCTV Monitor</h1><div class="sub" id="whoami">…</div></div>
+  <div class="conn" id="conn">starting…</div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <video id="remoteVideo" autoplay playsinline muted></video>
+    <div class="empty-state" id="emptyState"><div style="font-size:42px">📷</div><p id="emptyMsg"><b>Nothing playing yet.</b><br>Open this room on your other device and press <b>Start camera</b> there. Its video appears here automatically.</p></div>
+    <div class="tag" id="liveTag">LIVE</div>
+    <div class="stage-btns"><button id="btnSnapRemote">📸 Snapshot</button><button id="btnFull">⛶ Full screen</button><button id="btnStopWatch">✕</button></div>
+    <div class="pip" id="pip"><video id="localVideo" autoplay playsinline muted></video><span>You</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>1 · This device's camera</h2>
+    <div class="row">
+      <button class="btn primary" id="btnStart">Start camera</button>
+      <button class="btn" id="btnFlip" disabled>🔄 Flip</button>
+      <select id="quality" title="Video quality">
+        <option value="low">Low (360p)</option>
+        <option value="mid" selected>Medium (720p)</option>
+        <option value="high">High (1080p)</option>
+      </select>
+    </div>
+    <p class="hint">Device name: <input id="nameInput" maxlength="30" style="width:auto;padding:4px 8px;font-size:14px"></p>
+  </section>
+
+  <section class="panel">
+    <h2>2 · Devices in this room (<span id="devCount">0</span>)</h2>
+    <div class="devs" id="devList"><p class="empty">Looking for devices…</p></div>
+  </section>
+
+  <section class="panel">
+    <h2>3 · Room</h2>
+    <div class="row" style="justify-content:space-between">
+      <span class="code" id="roomCode">——</span>
+      <button class="btn" id="btnShare">🔗 Share link</button>
+    </div>
+    <p class="hint">Open the same link on every device you want to connect. Only devices with this room code can see each other.</p>
+    <div class="row" style="margin-top:10px;flex-wrap:nowrap">
+      <input id="joinInput" placeholder="Enter a room code" autocomplete="off" autocapitalize="off">
+      <button class="btn" id="btnJoin">Join</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="btnNewRoom">New room</button></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<script src="/peerjs.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

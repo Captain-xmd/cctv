@@ -1,0 +1,420 @@
+/* CCTV Monitor — WebRTC (PeerJS) two-way camera between devices in a "room". */
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const PREFIX = "cctvmon-v2-";
+  const MAX_SLOTS = 6;
+  const HEARTBEAT_MS = 4000;
+  const PEER_TIMEOUT_MS = 20000;
+
+  /* ---------- toast & status ---------- */
+  let toastTimer;
+  function toast(msg, err) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 4500);
+  }
+  function setStatus(state, text) {
+    const c = $("conn");
+    c.className = "conn" + (state === "ok" ? " ok" : state === "bad" ? " bad" : "");
+    c.textContent = text;
+  }
+
+  /* ---------- room ---------- */
+  const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+  function newRoomCode() {
+    let s = "";
+    for (const b of crypto.getRandomValues(new Uint8Array(8))) s += ALPHABET[b % ALPHABET.length];
+    return s;
+  }
+  function cleanCode(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 32); }
+  function roomFromUrl() { const m = location.hash.match(/room=([a-z0-9]+)/i); return m ? cleanCode(m[1]) : ""; }
+  function goToRoom(code) {
+    code = cleanCode(code);
+    if (code.length < 4) { toast("Room code must be at least 4 letters/numbers.", true); return; }
+    localStorage.setItem("cctv-room", code);
+    location.hash = "room=" + code;
+    location.reload();
+  }
+
+  let room = roomFromUrl() || localStorage.getItem("cctv-room") || newRoomCode();
+  if (room.length < 4) room = newRoomCode();
+  localStorage.setItem("cctv-room", room);
+  history.replaceState(null, "", "#room=" + room);
+  window.addEventListener("hashchange", () => { const r = roomFromUrl(); if (r && r !== room) goToRoom(r); });
+  $("roomCode").textContent = room;
+  const shareUrl = () => location.origin + location.pathname + "#room=" + room;
+
+  /* ---------- identity ---------- */
+  const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  let myName = localStorage.getItem("cctv-name");
+  if (!myName) {
+    myName = (isPhone ? "Phone " : "Laptop ") + Math.random().toString(36).slice(2, 6);
+    localStorage.setItem("cctv-name", myName);
+  }
+  const nameInput = $("nameInput");
+  nameInput.value = myName;
+  function showWho() { $("whoami").textContent = (isPhone ? "📱 " : "💻 ") + myName + " · room " + room; }
+  showWho();
+  nameInput.addEventListener("change", () => {
+    myName = nameInput.value.trim().slice(0, 30) || myName;
+    nameInput.value = myName;
+    localStorage.setItem("cctv-name", myName);
+    showWho(); broadcastHello();
+  });
+
+  /* ---------- state ---------- */
+  let peer = null, mySlot = 0, iceServers = null;
+  const peers = new Map();    // peerId -> { conn, name, live, lastSeen, outCall, inCall, stream }
+  const pending = new Map();  // peerId -> time a connect attempt started
+  let localStream = null;
+  let facing = isPhone ? "environment" : "user";
+  let watchingId = null, userStoppedWatching = false;
+  let wakeLock = null;
+
+  const stage = $("stage"), remoteVideo = $("remoteVideo"), localVideo = $("localVideo");
+
+  /* ---------- signalling / discovery ---------- */
+  async function loadIce() {
+    try {
+      const r = await fetch("/api/ice", { cache: "no-store" });
+      if (r.ok) { const j = await r.json(); if (Array.isArray(j.iceServers) && j.iceServers.length) return j.iceServers; }
+    } catch (e) { /* offline or running without the API */ }
+    return [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  }
+
+  function slotId(n) { return PREFIX + room + "-" + n; }
+
+  function startPeer(slot) {
+    setStatus("", "connecting…");
+    const p = new Peer(slotId(slot), { config: { iceServers }, debug: 1 });
+    let opened = false;
+
+    p.on("open", () => {
+      opened = true; peer = p; mySlot = slot;
+      setStatus("ok", "online");
+      discover();
+    });
+    p.on("error", err => {
+      if (err.type === "unavailable-id") {           // slot taken by another device: try the next
+        p.destroy();
+        if (slot < MAX_SLOTS) startPeer(slot + 1);
+        else setStatus("bad", "room full");
+        return;
+      }
+      if (err.type === "peer-unavailable") {          // nobody in that slot: normal during discovery
+        const m = String(err.message).match(/peer\s+(\S+)/i);
+        if (m) pending.delete(m[1]);
+        return;
+      }
+      if (!opened) {                                  // could not reach the signalling server: retry
+        setStatus("bad", "offline, retrying…");
+        p.destroy();
+        setTimeout(() => startPeer(slot), 4000);
+        return;
+      }
+      console.warn("PeerJS error:", err.type, err);
+    });
+    p.on("disconnected", () => {
+      if (p.destroyed) return;
+      setStatus("bad", "reconnecting…");
+      const retry = () => { if (!p.destroyed && p.disconnected) { try { p.reconnect(); } catch (e) {} setTimeout(retry, 5000); } else if (!p.destroyed) setStatus("ok", "online"); };
+      setTimeout(retry, 1500);
+    });
+    p.on("connection", setupConn);
+    p.on("call", handleIncomingCall);
+  }
+
+  let discoverTimer = null;
+  function discover() {
+    const run = () => {
+      if (!peer || peer.disconnected || peer.destroyed) return;
+      const now = Date.now();
+      // Lower slots dial higher slots, so each pair connects exactly once.
+      for (let s = mySlot + 1; s <= MAX_SLOTS; s++) {
+        const id = slotId(s);
+        if (peers.has(id)) continue;
+        if (pending.has(id) && now - pending.get(id) < 10000) continue;
+        setupConn(peer.connect(id, { reliable: true, metadata: { name: myName } }));
+      }
+    };
+    run();
+    if (!discoverTimer) discoverTimer = setInterval(run, 5000);
+  }
+
+  function setupConn(conn) {
+    const id = conn.peer;
+    pending.set(id, Date.now());
+    conn.on("open", () => {
+      pending.delete(id);
+      const existing = peers.get(id);
+      if (existing && existing.conn && existing.conn !== conn) { try { existing.conn.close(); } catch (e) {} }
+      const p = existing || { name: (conn.metadata && conn.metadata.name) || "device", live: false };
+      p.conn = conn; p.lastSeen = Date.now();
+      peers.set(id, p);
+      sendHello(conn);
+      if (localStream) callPeer(id);
+      renderList();
+    });
+    conn.on("data", d => {
+      const p = peers.get(id);
+      if (!p || !d || typeof d !== "object") return;
+      p.lastSeen = Date.now();
+      if (d.type === "hello") {
+        p.name = String(d.name || "device").slice(0, 30);
+        p.live = !!d.live;
+        if (!p.live && p.inCall) endIncoming(id);
+        renderList();
+        if (watchingId === id) showRemote();
+      }
+    });
+    conn.on("close", () => dropPeer(id, conn));
+    conn.on("error", () => dropPeer(id, conn));
+  }
+
+  function dropPeer(id, conn) {
+    pending.delete(id);
+    const p = peers.get(id);
+    if (!p || (conn && p.conn !== conn)) return;
+    for (const c of [p.conn, p.outCall, p.inCall]) { try { c && c.close(); } catch (e) {} }
+    peers.delete(id);
+    if (watchingId === id) { watchingId = null; showRemote(); autoWatch(); }
+    renderList();
+  }
+
+  function hello() { return { type: "hello", name: myName, live: !!localStream }; }
+  function sendHello(conn) { try { if (conn && conn.open) conn.send(hello()); } catch (e) {} }
+  function broadcastHello() { peers.forEach(p => sendHello(p.conn)); }
+
+  /* heartbeat: keep presence fresh, drop dead devices, repair broken video calls */
+  setInterval(() => {
+    broadcastHello();
+    const now = Date.now();
+    peers.forEach((p, id) => {
+      if (now - (p.lastSeen || now) > PEER_TIMEOUT_MS) { dropPeer(id); return; }
+      const pc = p.outCall && p.outCall.peerConnection;
+      if (pc && (pc.connectionState === "failed" || pc.connectionState === "closed")) {
+        try { p.outCall.close(); } catch (e) {}
+        p.outCall = null;
+      }
+      if (localStream && !p.outCall && p.conn && p.conn.open) callPeer(id);
+    });
+  }, HEARTBEAT_MS);
+
+  /* ---------- video calls (each live device sends its camera to every other device) ---------- */
+  function callPeer(id) {
+    const p = peers.get(id);
+    if (!p || !localStream || !peer || p.outCall) return;
+    const call = peer.call(id, localStream, { metadata: { name: myName } });
+    if (!call) return;
+    p.outCall = call;
+    const clear = () => { if (p.outCall === call) p.outCall = null; };
+    call.on("close", clear);
+    call.on("error", clear);
+  }
+
+  function handleIncomingCall(call) {
+    const id = call.peer;
+    call.answer(); // receive only; we send our own camera with a separate call
+    let p = peers.get(id);
+    if (!p) { p = { name: (call.metadata && call.metadata.name) || "device", live: true, lastSeen: Date.now() }; peers.set(id, p); }
+    if (p.inCall && p.inCall !== call) { try { p.inCall.close(); } catch (e) {} }
+    p.inCall = call; p.live = true;
+    call.on("stream", stream => {
+      if (p.inCall !== call) return;
+      p.stream = stream;
+      renderList();
+      if (watchingId === id) showRemote(); else autoWatch();
+    });
+    call.on("close", () => { if (p.inCall === call) endIncoming(id); });
+    call.on("error", () => { if (p.inCall === call) endIncoming(id); });
+  }
+
+  function endIncoming(id) {
+    const p = peers.get(id);
+    if (!p) return;
+    const c = p.inCall; p.inCall = null; p.stream = null;
+    try { c && c.close(); } catch (e) {}
+    if (watchingId === id) showRemote();
+    renderList();
+  }
+
+  /* ---------- watching ---------- */
+  function autoWatch() {
+    if (watchingId || userStoppedWatching) return;
+    for (const [id, p] of peers) if (p.stream) { watch(id, true); return; }
+  }
+  function watch(id, auto) {
+    watchingId = id;
+    if (!auto) userStoppedWatching = false;
+    showRemote(); renderList();
+  }
+  function showRemote() {
+    const p = watchingId && peers.get(watchingId);
+    if (p && p.stream) {
+      if (remoteVideo.srcObject !== p.stream) remoteVideo.srcObject = p.stream;
+      remoteVideo.play().catch(() => {});
+      stage.classList.add("showing");
+      $("liveTag").textContent = "LIVE · " + p.name;
+    } else {
+      remoteVideo.srcObject = null;
+      stage.classList.remove("showing");
+      $("emptyMsg").innerHTML = p
+        ? "<b>Waiting for " + escapeHtml(p.name) + "…</b><br>Its camera is off or still connecting."
+        : "<b>Nothing playing yet.</b><br>Open this room on your other device and press <b>Start camera</b> there. Its video appears here automatically.";
+    }
+  }
+  function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+  $("btnStopWatch").addEventListener("click", () => { watchingId = null; userStoppedWatching = true; showRemote(); renderList(); });
+
+  function renderList() {
+    const list = $("devList");
+    const arr = [...peers.entries()].filter(([, p]) => (p.conn && p.conn.open) || p.stream);
+    $("devCount").textContent = arr.length;
+    if (!arr.length) {
+      list.innerHTML = '<p class="empty">No other devices yet. Open this same room link on your other device.</p>';
+      return;
+    }
+    list.innerHTML = "";
+    arr.sort((a, b) => a[1].name.localeCompare(b[1].name)).forEach(([id, p]) => {
+      const b = document.createElement("button");
+      b.className = "dev" + (p.stream ? " live" : "") + (id === watchingId ? " sel" : "");
+      b.innerHTML = '<span class="dot"></span><span></span><small></small>';
+      b.children[1].textContent = p.name;
+      b.children[2].textContent = id === watchingId && p.stream ? "watching" : p.stream ? "live · tap to watch" : p.live ? "connecting video…" : "camera off";
+      b.addEventListener("click", () => {
+        if (p.stream) watch(id);
+        else toast(p.name + "'s camera is off. Press Start camera on that device.");
+      });
+      list.appendChild(b);
+    });
+  }
+
+  /* ---------- local camera ---------- */
+  function constraints() {
+    const h = { low: 360, mid: 720, high: 1080 }[$("quality").value] || 720;
+    return { video: { facingMode: { ideal: facing }, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: 24, max: 30 } }, audio: false };
+  }
+  function cameraError(err) {
+    if (err && err.name === "NotAllowedError") toast("Camera permission blocked. Allow the camera in your browser's site settings, then try again.", true);
+    else if (err && err.name === "NotFoundError") toast("No camera found on this device.", true);
+    else if (err && err.name === "NotReadableError") toast("The camera is busy. Close other apps or tabs using it and try again.", true);
+    else toast("Couldn't open the camera: " + (err && err.message || err), true);
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("This browser can't use the camera here. Open the https:// link.", true); return;
+    }
+    const btn = $("btnStart");
+    btn.disabled = true; btn.textContent = "Opening camera…";
+    try { localStream = await navigator.mediaDevices.getUserMedia(constraints()); }
+    catch (err) { localStream = null; btn.disabled = false; btn.textContent = "Start camera"; cameraError(err); return; }
+    attachLocal();
+    btn.disabled = false; btn.textContent = "Stop camera"; btn.classList.add("live");
+    $("btnFlip").disabled = false;
+    keepAwake();
+    broadcastHello();
+    peers.forEach((p, id) => callPeer(id));
+    toast("You're live. Your other devices can now watch this camera.");
+  }
+
+  function stopCamera() {
+    if (localStream) localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+    peers.forEach(p => { try { p.outCall && p.outCall.close(); } catch (e) {} p.outCall = null; });
+    localVideo.srcObject = null;
+    $("pip").classList.remove("on");
+    const btn = $("btnStart");
+    btn.textContent = "Start camera"; btn.classList.remove("live");
+    $("btnFlip").disabled = true;
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    broadcastHello();
+  }
+
+  function attachLocal() {
+    localVideo.srcObject = localStream;
+    localVideo.classList.toggle("mirror", facing === "user");
+    localVideo.play().catch(() => {});
+    $("pip").classList.add("on");
+  }
+
+  // Switch camera / quality without dropping the connection
+  async function restartCamera() {
+    if (!localStream) return;
+    localStream.getVideoTracks().forEach(t => t.stop()); // phones often can't open two cameras at once
+    let fresh;
+    try { fresh = await navigator.mediaDevices.getUserMedia(constraints()); }
+    catch (err) { cameraError(err); stopCamera(); return; }
+    const track = fresh.getVideoTracks()[0];
+    peers.forEach(p => {
+      const pc = p.outCall && p.outCall.peerConnection;
+      const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === "video");
+      if (sender) sender.replaceTrack(track).catch(() => {});
+    });
+    localStream = fresh;
+    attachLocal();
+  }
+
+  $("btnStart").addEventListener("click", () => (localStream ? stopCamera() : startCamera()));
+  $("btnFlip").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; restartCamera(); });
+  $("quality").addEventListener("change", () => { localStorage.setItem("cctv-quality", $("quality").value); restartCamera(); });
+  const savedQ = localStorage.getItem("cctv-quality");
+  if (savedQ) $("quality").value = savedQ;
+
+  /* keep the screen on while broadcasting (phones pause the camera when the screen locks) */
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && localStream) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { if (localStream) keepAwake(); broadcastHello(); }
+  });
+
+  /* ---------- snapshot / fullscreen ---------- */
+  function stamp() { return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19); }
+  $("btnSnapRemote").addEventListener("click", () => {
+    if (!remoteVideo.videoWidth) return;
+    const c = document.createElement("canvas");
+    c.width = remoteVideo.videoWidth; c.height = remoteVideo.videoHeight;
+    c.getContext("2d").drawImage(remoteVideo, 0, 0);
+    c.toBlob(blob => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "cctv-" + stamp() + ".jpg";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast("Snapshot saved.");
+    }, "image/jpeg", 0.92);
+  });
+  $("btnFull").addEventListener("click", () => {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+    else if (remoteVideo.webkitEnterFullscreen) remoteVideo.webkitEnterFullscreen(); // iPhone
+  });
+
+  /* ---------- room controls ---------- */
+  $("btnShare").addEventListener("click", async () => {
+    const url = shareUrl();
+    try {
+      if (navigator.share && isPhone) { await navigator.share({ title: "CCTV room", url }); return; }
+      await navigator.clipboard.writeText(url);
+      toast("Link copied. Open it on your other device.");
+    } catch (e) { prompt("Copy this link:", url); }
+  });
+  $("btnJoin").addEventListener("click", () => goToRoom($("joinInput").value));
+  $("joinInput").addEventListener("keydown", e => { if (e.key === "Enter") goToRoom($("joinInput").value); });
+  $("btnNewRoom").addEventListener("click", () => goToRoom(newRoomCode()));
+
+  window.addEventListener("pagehide", () => { try { peer && peer.destroy(); } catch (e) {} });
+
+  /* ---------- boot ---------- */
+  (async () => {
+    if (!window.isSecureContext) toast("Open this page over https:// so the camera can work.", true);
+    if (typeof Peer === "undefined") { setStatus("bad", "failed to load"); toast("Couldn't load the video library. Reload the page.", true); return; }
+    iceServers = await loadIce();
+    startPeer(1);
+  })();
+})();
