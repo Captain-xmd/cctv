@@ -20,7 +20,7 @@
 
   const views = () => [
     { video: $("remoteVideo"), parent: $("stage"), key: window.CCTVMotion.watching(), cover: false },
-    { video: $("localVideo"), parent: $("pip"), key: "self", cover: true },
+    { video: $("localVideo"), parent: $("pip"), key: $("pip").dataset.key, cover: true },
     ...($("grid").hidden ? [] : [...document.querySelectorAll("#tiles button")].map(t => ({ video: t.querySelector("video"), parent: t, key: t.dataset.key, cover: false })))
   ];
 

@@ -63,6 +63,7 @@ main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
 .boxes{position:absolute;inset:0;pointer-events:none}
 .boxes div{position:absolute;border:2px solid #90ee90;border-radius:4px}
 .boxes span{position:absolute;left:-2px;top:-2px;background:#90ee90;color:#06281d;font-size:11px;padding:0 5px}
+.pip{cursor:pointer}
 .mirror{transform:scaleX(-1)}
 .pip span{position:absolute;left:6px;bottom:4px;font-size:11px;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:6px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -130,6 +131,7 @@ label.opt input{width:auto}
     <h2>1 · This device's camera</h2>
     <div class="row">
       <button class="btn primary" id="btnStart">Start camera</button>
+      <button class="btn" id="btnSwap" disabled>⇄ Switch view</button>
       <button class="btn" id="btnFlip" disabled>🔄 Flip</button>
       <button class="btn" id="btnMic" disabled>🎤 Mic on</button>
       <button class="btn" id="btnDark" disabled>🌙 Screen off</button>

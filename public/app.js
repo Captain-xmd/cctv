@@ -251,13 +251,39 @@
     if (watchingId || userStoppedWatching) return;
     for (const [id, p] of peers) if (p.stream) { watch(id, true); return; }
   }
+  let lastRemote = null;
+  const source = id => id === "self" ? localStream && { stream: localStream, name: myName + " (you)" } : peers.get(id);
+  function paintPip() { // the small window shows whichever camera is not the big one
+    const big = watchingId === "self";
+    if (big && !(peers.get(lastRemote) || {}).stream) lastRemote = ([...peers].find(([, p]) => p.stream) || [null])[0];
+    const other = big ? peers.get(lastRemote) : null;
+    const s = big ? (other && other.stream) || null : localStream;
+    if (localVideo.srcObject !== s) { localVideo.srcObject = s; if (s) localVideo.play().catch(() => {}); }
+    localVideo.classList.toggle("mirror", !big && facing === "user");
+    $("pip").classList.toggle("on", !!s);
+    $("pip").querySelector("span").textContent = other ? other.name : "You";
+    $("pip").dataset.key = big ? lastRemote || "" : "self";
+  }
+  function swapView() {
+    if (!localStream) return;
+    if (watchingId !== "self") { if (watchingId) lastRemote = watchingId; watch("self"); }
+    else if ((peers.get(lastRemote) || {}).stream) watch(lastRemote);
+    else { watchingId = null; showRemote(); renderList(); autoWatch(); }
+  }
+  $("btnSwap").addEventListener("click", swapView);
+  $("pip").addEventListener("click", swapView);
+
   function watch(id, auto) {
+    if (id !== "self") lastRemote = id;
     watchingId = id;
     if (!auto) userStoppedWatching = false;
     showRemote(); renderList(); updateRecUI();
   }
   function showRemote() {
-    const p = watchingId && peers.get(watchingId);
+    const p = watchingId && source(watchingId);
+    if (watchingId === "self") setSound(false); // your own sound would squeal
+    $("btnSound").hidden = $("btnSiren").hidden = watchingId === "self";
+    paintPip();
     if (p && p.stream) {
       if (remoteVideo.srcObject !== p.stream) { remoteVideo.srcObject = p.stream; CCTVZoom.reset(); }
       remoteVideo.play().catch(() => {});
@@ -276,6 +302,7 @@
   $("btnStopWatch").addEventListener("click", () => { watchingId = null; userStoppedWatching = true; showRemote(); renderList(); });
 
   function renderList() {
+    paintPip();
     const list = $("devList");
     const arr = [...peers.entries()].filter(([, p]) => (p.conn && p.conn.open) || p.stream);
     $("devCount").textContent = arr.length;
@@ -343,8 +370,9 @@
     if (localStream) localStream.getTracks().forEach(t => t.stop());
     localStream = null;
     peers.forEach(p => { try { p.outCall && p.outCall.close(); } catch (e) {} p.outCall = null; });
-    localVideo.srcObject = null;
-    $("pip").classList.remove("on");
+    $("btnSwap").disabled = true;
+    if (watchingId === "self") { watchingId = null; showRemote(); autoWatch(); }
+    paintPip();
     const btn = $("btnStart");
     btn.textContent = "Start camera"; btn.classList.remove("live");
     $("btnFlip").disabled = true; $("btnDark").disabled = true;
@@ -354,10 +382,8 @@
   }
 
   function attachLocal() {
-    localVideo.srcObject = localStream;
-    localVideo.classList.toggle("mirror", facing === "user");
-    localVideo.play().catch(() => {});
-    $("pip").classList.add("on");
+    $("btnSwap").disabled = false;
+    if (watchingId === "self") showRemote(); else paintPip();
     $("btnRecSelf").disabled = false;
     CCTVRec.streamChanged("self");
     localStream.getVideoTracks().forEach(t => {
@@ -512,6 +538,7 @@
   $("btnRec").addEventListener("click", () => {
     const id = watchingId;
     if (!id) return;
+    if (id === "self") return toggleRecord("self", () => localStream, myName);
     const p = peers.get(id);
     toggleRecord(id, () => { const q = peers.get(id); return q && q.stream; }, p ? p.name : "camera");
   });
