@@ -76,14 +76,19 @@
     for (let i = 0; i < g.length; i++) { g[i] = 0.3 * d[i * 4] + 0.6 * d[i * 4 + 1] + 0.1 * d[i * 4 + 2]; mean += g[i]; }
     mean /= g.length;
     for (let i = 0; i < g.length; i++) g[i] -= mean; // ignore overall light changes
-    let changed = 0;
-    if (f.prev) for (let i = 0; i < g.length; i++) if (Math.abs(g[i] - f.prev[i]) > 22) changed++;
+    let changed = 0, x1 = W, y1 = H, x2 = 0, y2 = 0;
+    if (f.prev) for (let i = 0; i < g.length; i++) if (Math.abs(g[i] - f.prev[i]) > 22) {
+      changed++;
+      const x = i % W, y = Math.floor(i / W);
+      x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+    }
     f.prev = g;
     if (f.warm > 0) { f.warm--; return false; }
     const needed = (11 - Number(sens.value)) * 0.006; // share of the picture that must change
     f.hits = changed / g.length > needed ? f.hits + 1 : 0;
     const now = Date.now();
-    if (f.hits >= 2) {
+    if (f.hits >= 1) f.box = { x: x1 / W, y: y1 / H, w: (x2 - x1 + 1) / W, h: (y2 - y1 + 1) / H, label: "Movement", t: now };
+    if (f.hits >= 2 && on.checked) {
       if (now - f.last > 10000 && now - f.alerted > 15000) { f.alerted = now; alertMotion(src.name, f.video); }
       f.last = now;
       if (rec.checked && !f.auto && !CCTVRec.status(key) && CCTVRec.supported) {
@@ -92,14 +97,16 @@
       }
     }
     if (f.auto && now - f.last > 20000) { f.auto = false; CCTVRec.stop(key); }
-    return now - f.last < 3000;
+    return on.checked && now - f.last < 3000;
   }
 
   window.CCTVMotion = {
+    watching: () => app && app.watching(),
+    box(key) { const f = feeds.get(key); return f && f.box && Date.now() - f.box.t < 600 ? f.box : null; },
     init(a) {
       app = a;
       setInterval(() => {
-        const sources = on.checked ? app.sources() : [];
+        const sources = on.checked || $("boxesOn").checked ? app.sources() : [];
         feeds.forEach((f, key) => { if (!sources.some(s => s.key === key)) remove(key); });
         let watched = false;
         sources.forEach(s => { if (check(s.key, s) && s.key === app.watching()) watched = true; });

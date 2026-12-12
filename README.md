@@ -53,6 +53,12 @@ kept awake while broadcasting.
 - **Movement photos:** listed under Motion detection; tap to save. They are cleared on reload.
 - **Time stamp:** shown on the live view and written on snapshots, not on recordings.
 
+## Green boxes
+
+Light green boxes mark movement and faces on the video you watch and on your own
+preview. It finds faces but does not recognise who they are. Boxes are not saved in
+recordings or snapshots. Face detection uses face-api (in `public/vendor/`).
+
 ## Install it as an app
 
 - **Android (Chrome):** open your link → tap **⬇ Install app** at the top

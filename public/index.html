@@ -60,6 +60,9 @@ main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
 #tiles video{width:100%;height:100%;object-fit:contain}
 #tiles span{position:absolute;left:8px;bottom:8px;color:#fff;background:rgba(0,0,0,.6);padding:2px 8px;border-radius:6px;font-size:12px}
 .log img{width:96px;border-radius:6px;vertical-align:middle;margin:3px 8px 3px 0}
+.boxes{position:absolute;inset:0;pointer-events:none}
+.boxes div{position:absolute;border:2px solid #90ee90;border-radius:4px}
+.boxes span{position:absolute;left:-2px;top:-2px;background:#90ee90;color:#06281d;font-size:11px;padding:0 5px}
 .mirror{transform:scaleX(-1)}
 .pip span{position:absolute;left:6px;bottom:4px;font-size:11px;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:6px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -128,6 +131,7 @@ label.opt input{width:auto}
 
   <section class="panel">
     <h2>Motion detection</h2>
+    <label class="opt"><input type="checkbox" id="boxesOn"> Show green boxes on movement and faces</label>
     <label class="opt"><input type="checkbox" id="motionOn"> Alert me when something moves</label>
     <label class="opt"><input type="checkbox" id="motionRec"> Record while there is movement</label>
     <label class="opt">Sensitivity <input type="range" id="motionSens" min="1" max="10"></label>
@@ -163,6 +167,7 @@ label.opt input{width:auto}
 <script src="/zoom.js"></script>
 <script src="/motion.js"></script>
 <script src="/extras.js"></script>
+<script src="/boxes.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
