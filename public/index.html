@@ -89,6 +89,22 @@ label.opt{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mut
 label.opt input{width:auto}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;transition:.25s;background:#1d2850;border:1px solid var(--line);padding:10px 16px;border-radius:12px;max-width:92vw;text-align:center;z-index:9;pointer-events:none}
 .toast.show{opacity:1;transform:translate(-50%,0)} .toast.err{border-color:var(--bad)}
+/* laptop: video on top, four panels in a row below, everything on one screen */
+@media(min-width:900px) and (min-height:520px){
+  body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  header{padding:6px 14px}
+  main{flex:1;min-height:0;max-width:none;width:100%;padding:10px;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:minmax(0,1fr) clamp(230px,40vh,290px);align-items:stretch}
+  main .stage{grid-column:1/-1;grid-row:1;aspect-ratio:auto;min-height:0}
+  .panel{min-height:0;overflow:auto;padding:10px 12px;font-size:13px}
+  .panel h2{margin-bottom:6px}
+  .panel .row{gap:6px}
+  .panel button.btn,.panel select,.panel input:not([type=checkbox]):not([type=range]){padding:6px 9px;font-size:13px;border-radius:9px}
+  .panel label.opt{margin-top:5px;font-size:13px}
+  .panel .hint{margin-top:6px;font-size:12px;line-height:1.35}
+  .panel .dev{padding:7px 10px;font-size:13px}
+  .log{max-height:none}
+  .log img{width:64px}
+}
 </style>
 </head>
 <body>
