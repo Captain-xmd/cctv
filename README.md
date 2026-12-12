@@ -45,6 +45,14 @@ kept awake while broadcasting.
   save the zoomed view; recordings keep the full picture. **Camera zoom** appears
   on cameras that support it.
 
+## CCTV extras
+
+- **View all cameras:** every live camera on one screen; tap one to watch it.
+- **Night:** brightens a dark picture on your screen (not true night vision).
+- **Siren:** sounds a 5-second alarm on the watched device. That device must have been tapped once since opening.
+- **Movement photos:** listed under Motion detection; tap to save. They are cleared on reload.
+- **Time stamp:** shown on the live view and written on snapshots, not on recordings.
+
 ## Install it as an app
 
 - **Android (Chrome):** open your link → tap **⬇ Install app** at the top

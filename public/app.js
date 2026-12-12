@@ -163,6 +163,7 @@
       const p = peers.get(id);
       if (!p || !d || typeof d !== "object") return;
       p.lastSeen = Date.now();
+      if (d.type === "siren") CCTVExtras.siren();
       if (d.type === "hello") {
         p.name = String(d.name || "device").slice(0, 30);
         p.live = !!d.live;
@@ -525,6 +526,7 @@
     const r = CCTVZoom.crop();
     c.width = Math.round(r.w); c.height = Math.round(r.h);
     c.getContext("2d").drawImage(remoteVideo, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    CCTVExtras.stamp(c.getContext("2d"), c.width, c.height);
     c.toBlob(blob => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -560,7 +562,9 @@
     if (!window.isSecureContext) toast("Open this page over https:// so the camera can work.", true);
     if (typeof Peer === "undefined") { setStatus("bad", "failed to load"); toast("Couldn't load the video library. Reload the page.", true); return; }
     iceServers = await loadIce();
-    CCTVMotion.init({
+    const api = {
+      watch: id => watch(id),
+      sendSiren: () => { const p = peers.get(watchingId); if (!p || !p.conn || !p.conn.open) return false; p.conn.send({ type: "siren" }); return true; },
       toast,
       watching: () => watchingId,
       sources: () => {
@@ -568,7 +572,9 @@
         if (localStream) list.push({ key: "self", name: myName, stream: localStream, getStream: () => localStream });
         return list;
       }
-    });
+    };
+    CCTVMotion.init(api);
+    CCTVExtras.init(api);
     startPeer(1);
     if (autoStart.checked) startCamera(true);
   })();

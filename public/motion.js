@@ -30,9 +30,17 @@
     o.frequency.value = 880; g.gain.value = 0.15;
     o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.25);
   }
-  function alertMotion(name) {
+  function alertMotion(name, video) {
     const li = document.createElement("div");
-    li.textContent = new Date().toLocaleTimeString() + " · " + name;
+    const c = document.createElement("canvas");
+    c.width = 480; c.height = Math.round(480 * video.videoHeight / video.videoWidth);
+    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+    CCTVExtras.stamp(c.getContext("2d"), c.width, c.height);
+    const link = document.createElement("a"), img = document.createElement("img");
+    link.href = img.src = c.toDataURL("image/jpeg", 0.8);
+    link.download = "motion-" + Date.now() + ".jpg";
+    link.appendChild(img);
+    li.append(link, new Date().toLocaleTimeString() + " · " + name);
     $("motionLog").prepend(li);
     while ($("motionLog").children.length > 20) $("motionLog").lastChild.remove();
     app.toast("🚨 Movement: " + name);
@@ -76,7 +84,7 @@
     f.hits = changed / g.length > needed ? f.hits + 1 : 0;
     const now = Date.now();
     if (f.hits >= 2) {
-      if (now - f.last > 10000 && now - f.alerted > 15000) { f.alerted = now; alertMotion(src.name); }
+      if (now - f.last > 10000 && now - f.alerted > 15000) { f.alerted = now; alertMotion(src.name, f.video); }
       f.last = now;
       if (rec.checked && !f.auto && !CCTVRec.status(key) && CCTVRec.supported) {
         f.auto = true;
