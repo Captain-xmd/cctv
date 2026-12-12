@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and lets it open instantly.
 // Network-first so a new deploy is picked up right away; cache is only a fallback.
-const CACHE = "cctv-v6";
+const CACHE = "cctv-v7";
 const SHELL = ["/", "/index.html", "/app.js", "/recorder.js", "/zoom.js", "/motion.js", "/extras.js", "/boxes.js", "/peerjs.min.js", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", e => {

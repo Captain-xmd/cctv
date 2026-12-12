@@ -20,8 +20,18 @@
 
   const views = () => [
     { video: $("remoteVideo"), parent: $("stage"), key: window.CCTVMotion.watching(), cover: false },
-    { video: $("localVideo"), parent: $("pip"), key: "self", cover: true }
+    { video: $("localVideo"), parent: $("pip"), key: "self", cover: true },
+    ...($("grid").hidden ? [] : [...document.querySelectorAll("#tiles button")].map(t => ({ video: t.querySelector("video"), parent: t, key: t.dataset.key, cover: false })))
   ];
+
+  const lit = document.createElement("canvas"); // brightened copy, so faces are found in dim rooms
+  function brighten(video) {
+    lit.width = 416; lit.height = Math.round(416 * video.videoHeight / video.videoWidth);
+    const c = lit.getContext("2d");
+    c.filter = "grayscale(1) brightness(1.7) contrast(1.15)";
+    c.drawImage(video, 0, 0, lit.width, lit.height);
+    return lit;
+  }
 
   async function findFaces() {
     if (busy || !toggle.checked || document.hidden) return;
@@ -30,8 +40,8 @@
       await load();
       for (const { video } of views()) {
         if (!video.srcObject || !video.videoWidth) { faces.delete(video); continue; }
-        const found = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }));
-        faces.set(video, found.map(f => ({ x: f.box.x / video.videoWidth, y: f.box.y / video.videoHeight, w: f.box.width / video.videoWidth, h: f.box.height / video.videoHeight, label: "Face" })));
+        const found = await faceapi.detectAllFaces(brighten(video), new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }));
+        faces.set(video, found.map(f => ({ x: f.box.x / lit.width, y: f.box.y / lit.height, w: f.box.width / lit.width, h: f.box.height / lit.height, label: "Face" })));
       }
     } catch (e) { /* motion boxes still work without the face detector */ }
     busy = false;

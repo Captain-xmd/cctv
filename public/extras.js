@@ -15,13 +15,14 @@
       let el = tiles.get(s.key);
       if (!el) {
         el = document.createElement("button");
-        el.innerHTML = "<video muted playsinline autoplay></video><span></span>";
+        el.innerHTML = '<video muted playsinline autoplay></video><span class="name"></span>';
+        el.dataset.key = s.key;
         el.onclick = () => { if (s.key !== "self") { app.watch(s.key); grid.hidden = true; updateGrid(); } };
         $("tiles").appendChild(el); tiles.set(s.key, el);
       }
       const v = el.querySelector("video");
       if (v.srcObject !== s.stream) { v.srcObject = s.stream; v.play().catch(() => {}); }
-      el.querySelector("span").textContent = s.name + " · " + new Date().toLocaleTimeString();
+      el.querySelector(".name").textContent = s.name + " · " + new Date().toLocaleTimeString();
     });
     $("gridEmpty").hidden = sources.length > 0;
   }
