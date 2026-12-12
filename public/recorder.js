@@ -3,7 +3,7 @@
    Other browsers / phones: each segment is downloaded as a file. */
 (() => {
   "use strict";
-  const MIME = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+  const MIME = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
     .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
   const EXT = MIME.startsWith("video/mp4") ? "mp4" : "webm";
   const SEG_FOLDER_MS = 10 * 60 * 1000;  // new file every 10 min when writing to a folder
@@ -87,6 +87,7 @@
 
   const api = {
     supported: !!window.MediaRecorder,
+    pickFolder,
     folderMode: () => !!dir,
     setOnChange(fn) { onChange = fn; },
     async start(key, getStream, label) {

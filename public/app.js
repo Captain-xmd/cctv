@@ -258,7 +258,7 @@
   function showRemote() {
     const p = watchingId && peers.get(watchingId);
     if (p && p.stream) {
-      if (remoteVideo.srcObject !== p.stream) remoteVideo.srcObject = p.stream;
+      if (remoteVideo.srcObject !== p.stream) { remoteVideo.srcObject = p.stream; CCTVZoom.reset(); }
       remoteVideo.play().catch(() => {});
       stage.classList.add("showing");
       $("liveTag").textContent = "LIVE · " + p.name;
@@ -300,7 +300,7 @@
   /* ---------- local camera ---------- */
   function constraints() {
     const h = { low: 360, mid: 720, high: 1080 }[$("quality").value] || 720;
-    return { video: { facingMode: { ideal: facing }, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: 24, max: 30 } }, audio: false };
+    return { video: { facingMode: { ideal: facing }, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: 24, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } };
   }
   function cameraError(err) {
     if (err && err.name === "NotAllowedError") toast("Camera permission blocked. Allow the camera in your browser's site settings, then try again.", true);
@@ -315,12 +315,19 @@
     }
     const btn = $("btnStart");
     btn.disabled = true; btn.textContent = "Opening camera…";
-    try { localStream = await navigator.mediaDevices.getUserMedia(constraints()); }
+    try {
+      try { localStream = await navigator.mediaDevices.getUserMedia(constraints()); }
+      catch (e) { // mic blocked, missing or busy: carry on with picture only
+        localStream = await navigator.mediaDevices.getUserMedia({ ...constraints(), audio: false });
+        toast("No microphone access, so this camera has no sound.", true);
+      }
+    }
     catch (err) { localStream = null; btn.disabled = false; btn.textContent = "Start camera"; if (!quiet || err.name !== "NotAllowedError") cameraError(err); return; }
     attachLocal();
     wantLive = true;
     btn.disabled = false; btn.textContent = "Stop camera"; btn.classList.add("live");
     $("btnFlip").disabled = false; $("btnDark").disabled = false;
+    setupControls();
     keepAwake();
     broadcastHello();
     peers.forEach((p, id) => callPeer(id));
@@ -340,6 +347,7 @@
     const btn = $("btnStart");
     btn.textContent = "Start camera"; btn.classList.remove("live");
     $("btnFlip").disabled = true; $("btnDark").disabled = true;
+    $("btnMic").disabled = true; $("camZoomRow").hidden = true;
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     broadcastHello();
   }
@@ -373,9 +381,10 @@
   // Switch camera / quality without dropping the connection
   async function restartCamera() {
     if (!localStream) return;
+    const audioTracks = localStream.getAudioTracks();
     localStream.getVideoTracks().forEach(t => t.stop()); // phones often can't open two cameras at once
     let fresh;
-    try { fresh = await navigator.mediaDevices.getUserMedia(constraints()); }
+    try { fresh = await navigator.mediaDevices.getUserMedia({ ...constraints(), audio: false }); }
     catch (err) { cameraError(err); stopCamera(); return; }
     const track = fresh.getVideoTracks()[0];
     peers.forEach(p => {
@@ -383,9 +392,33 @@
       const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === "video");
       if (sender) sender.replaceTrack(track).catch(() => {});
     });
-    localStream = fresh;
+    localStream = new MediaStream([track, ...audioTracks]);
     attachLocal();
+    setupControls();
   }
+
+  let micOn = true;
+  function setupControls() {
+    const audio = localStream.getAudioTracks();
+    audio.forEach(t => { t.enabled = micOn; });
+    $("btnMic").disabled = !audio.length;
+    $("btnMic").textContent = audio.length && micOn ? "🎤 Mic on" : "🎤 Mic off";
+    const track = localStream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    $("camZoomRow").hidden = !caps.zoom;
+    if (caps.zoom) {
+      const s = $("camZoom");
+      s.min = caps.zoom.min; s.max = caps.zoom.max; s.step = caps.zoom.step || 0.1;
+      s.value = track.getSettings().zoom || caps.zoom.min;
+      s.oninput = () => track.applyConstraints({ advanced: [{ zoom: Number(s.value) }] }).catch(() => {});
+    }
+  }
+  $("btnMic").addEventListener("click", () => { micOn = !micOn; setupControls(); });
+  function setSound(on) {
+    remoteVideo.muted = !on;
+    $("btnSound").textContent = on ? "🔊 Sound on" : "🔇 Sound off";
+  }
+  $("btnSound").addEventListener("click", () => { setSound(remoteVideo.muted); remoteVideo.play().catch(() => {}); });
 
   $("btnStart").addEventListener("click", () => (localStream ? stopCamera() : startCamera()));
   $("btnFlip").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; restartCamera(); });
@@ -489,8 +522,9 @@
   $("btnSnapRemote").addEventListener("click", () => {
     if (!remoteVideo.videoWidth) return;
     const c = document.createElement("canvas");
-    c.width = remoteVideo.videoWidth; c.height = remoteVideo.videoHeight;
-    c.getContext("2d").drawImage(remoteVideo, 0, 0);
+    const r = CCTVZoom.crop();
+    c.width = Math.round(r.w); c.height = Math.round(r.h);
+    c.getContext("2d").drawImage(remoteVideo, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
     c.toBlob(blob => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -526,6 +560,15 @@
     if (!window.isSecureContext) toast("Open this page over https:// so the camera can work.", true);
     if (typeof Peer === "undefined") { setStatus("bad", "failed to load"); toast("Couldn't load the video library. Reload the page.", true); return; }
     iceServers = await loadIce();
+    CCTVMotion.init({
+      toast,
+      watching: () => watchingId,
+      sources: () => {
+        const list = [...peers].filter(([, p]) => p.stream).map(([id, p]) => ({ key: id, name: p.name, stream: p.stream, getStream: () => { const q = peers.get(id); return q && q.stream; } }));
+        if (localStream) list.push({ key: "self", name: myName, stream: localStream, getStream: () => localStream });
+        return list;
+      }
+    });
     startPeer(1);
     if (autoStart.checked) startCamera(true);
   })();

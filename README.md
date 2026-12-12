@@ -35,6 +35,16 @@ Extras: **🔄 Flip** switches front/back camera on phones, **quality** sets
 360p/720p/1080p, **📸 Snapshot** saves a JPG, **⛶ Full screen**. The screen is
 kept awake while broadcasting.
 
+## Sound, motion and zoom
+
+- **Sound:** allow the microphone on the camera device. On the viewing device tap
+  **🔇 Sound off** to hear it (keep devices apart to avoid squealing).
+- **Motion:** tick **Alert me when something moves** on the device where you want
+  alerts. The app must stay open there. Recording on movement stops after 20 quiet seconds.
+- **Zoom:** pinch, scroll, double-tap or use − / +. Drag to move around. Snapshots
+  save the zoomed view; recordings keep the full picture. **Camera zoom** appears
+  on cameras that support it.
+
 ## Install it as an app
 
 - **Android (Chrome):** open your link → tap **⬇ Install app** at the top

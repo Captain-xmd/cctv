@@ -24,7 +24,7 @@ header .sub{font-size:13px;color:var(--muted)}
 .conn::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--warn)}
 .conn.ok::before{background:var(--accent)} .conn.bad::before{background:var(--bad)}
 main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
-@media(min-width:900px){main{grid-template-columns:1.6fr 1fr;align-items:start}.stage{grid-row:span 3}}
+@media(min-width:900px){main{grid-template-columns:1.6fr 1fr;align-items:start}.stage{grid-row:span 4}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
 .panel h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;font-weight:600}
 .stage{position:relative;aspect-ratio:16/10;background:#050813;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
@@ -42,6 +42,14 @@ main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
 .pip{position:absolute;right:10px;bottom:10px;width:30%;max-width:220px;aspect-ratio:4/3;border-radius:12px;overflow:hidden;border:2px solid var(--accent);background:#000;display:none;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .pip.on{display:block}
 .pip video{width:100%;height:100%;object-fit:cover}
+.stage video#remoteVideo{cursor:grab;touch-action:pan-y}
+.stage-btns{left:10px;top:44px;flex-wrap:wrap;justify-content:flex-end;pointer-events:none}
+.stage-btns button{pointer-events:auto}
+.zoom{position:absolute;left:10px;bottom:10px;display:none;gap:6px}
+.stage.showing .zoom{display:flex}
+.zoom button{background:rgba(0,0,0,.55);border:0;color:#fff;border-radius:10px;min-width:38px;padding:6px 10px;cursor:pointer}
+.stage.motion{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad)}
+.log{font-size:13px;color:var(--muted);max-height:120px;overflow:auto;margin-top:8px}
 .mirror{transform:scaleX(-1)}
 .pip span{position:absolute;left:6px;bottom:4px;font-size:11px;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:6px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -83,7 +91,8 @@ label.opt input{width:auto}
     <video id="remoteVideo" autoplay playsinline muted></video>
     <div class="empty-state" id="emptyState"><div style="font-size:42px">📷</div><p id="emptyMsg"><b>Nothing playing yet.</b><br>Open this room on your other device and press <b>Start camera</b> there. Its video appears here automatically.</p></div>
     <div class="tag" id="liveTag">LIVE</div>
-    <div class="stage-btns"><button id="btnRec">⏺ Record</button><button id="btnSnapRemote">📸 Snapshot</button><button id="btnFull">⛶ Full screen</button><button id="btnStopWatch">✕</button></div>
+    <div class="stage-btns"><button id="btnSound">🔇 Sound off</button><button id="btnRec">⏺ Record</button><button id="btnSnapRemote">📸 Snapshot</button><button id="btnFull">⛶ Full screen</button><button id="btnStopWatch">✕</button></div>
+    <div class="zoom"><button id="btnZoomOut">−</button><button id="zoomLevel" title="Reset zoom">1.0×</button><button id="btnZoomIn">+</button></div>
     <div class="pip" id="pip"><video id="localVideo" autoplay playsinline muted></video><span>You</span></div>
   </section>
 
@@ -92,6 +101,7 @@ label.opt input{width:auto}
     <div class="row">
       <button class="btn primary" id="btnStart">Start camera</button>
       <button class="btn" id="btnFlip" disabled>🔄 Flip</button>
+      <button class="btn" id="btnMic" disabled>🎤 Mic on</button>
       <button class="btn" id="btnDark" disabled>🌙 Screen off</button>
       <button class="btn" id="btnRecSelf" disabled>⏺ Record</button>
       <select id="quality" title="Video quality">
@@ -100,8 +110,17 @@ label.opt input{width:auto}
         <option value="high">High (1080p)</option>
       </select>
     </div>
+    <label class="opt" id="camZoomRow" hidden>Camera zoom <input type="range" id="camZoom"></label>
     <label class="opt"><input type="checkbox" id="autoStart"> Start camera automatically when the app opens</label>
     <p class="hint">Device name: <input id="nameInput" maxlength="30" style="width:auto;padding:4px 8px;font-size:14px"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Motion detection</h2>
+    <label class="opt"><input type="checkbox" id="motionOn"> Alert me when something moves</label>
+    <label class="opt"><input type="checkbox" id="motionRec"> Record while there is movement</label>
+    <label class="opt">Sensitivity <input type="range" id="motionSens" min="1" max="10"></label>
+    <div class="log" id="motionLog"></div>
   </section>
 
   <section class="panel">
@@ -128,6 +147,8 @@ label.opt input{width:auto}
 <div class="toast" id="toast"></div>
 <script src="/peerjs.min.js"></script>
 <script src="/recorder.js"></script>
+<script src="/zoom.js"></script>
+<script src="/motion.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
